@@ -76,6 +76,12 @@ markmap:
 ### Serialization (JSON / Protobuf / Avro)
 
 ## Security
+### What's mostly used today
+- Key exchange (TLS, SSH, Signal) → ECDHE / X25519, not RSA. TLS 1.3 removed RSA here. Hybrids with ML-KEM (post-quantum key exchange) are growing.
+- Signatures in certificates → RSA still very common, ECDSA growing.
+- JWT (JSON Web Token) → RS256 (RSA) very common, ES256 (ECDSA) / EdDSA newer.
+- SSH keys → Ed25519 is the modern default, RSA on older setups.
+- Encrypting to a public key → RSA-OAEP, ECIES. ElGamal is rare.
 ### Encryption ✅
 - 📄 [Notes: DES → Hybrid](./cryptography-story-des-to-hybrid.pdf)
 - Symmetric (one shared key)
@@ -220,26 +226,54 @@ markmap:
 
   - RSA — 1977 · factoring is hard
     - 📜 History: Ron Rivest, Adi Shamir and Leonard Adleman at MIT tried for a year to turn Diffie-Hellman's idea into real encryption.
-    - ~1000× slower than AES · tiny messages (RSA-2048 + OAEP ≈ 190 bytes)
-    - Textbook RSA insecure → OAEP · PKCS#1 v1.5 broken (Bleichenbacher 1998)
-    - 2048-bit minimum (~112-bit security) · no forward secrecy · Shor's algorithm threat
-  - ElGamal
-    - Encryption built on Diffie-Hellman. Security comes from the discrete logarithm problem (easy to compute `g^x`, hard to find `x`).
+    - One algorithm that can both encrypt and sign. Exists because DH only creates a shared key.
     - How it works
-      - Private key = `x` → Public key `y = g^x mod p`
-      - Sender picks a random `k` → `c1 = g^k`
-      - `c2 = message × y^k`
-      - Receiver → `message = c2 / c1^x`
-    - Important
-      - Never reuse `k`. Two messages with the same `k` reveal how they relate.
-      - Ciphertext is 2× the message size, so RSA and ECDH are more common in practice.
-- Hybrid Encryption (asymmetric for key · symmetric for data)
-  - 📜 History: Phil Zimmermann released PGP in 1991 for email — RSA for the key, a fast cipher for the data — and the US government investigated him for "exporting munitions" (case dropped in 1996). Netscape built the same idea into SSL in 1994–95 (Taher Elgamal, "father of SSL"), which is how HTTPS started.
-  - Random AES key → RSA-OAEP wrap · data → AES-GCM
-  - Send: wrapped key + nonce + ciphertext + tag
-  - PGP 1991 · SSL 1994–95
-  - Needs the right public key → certificates
-  - No forward secrecy with long-term RSA key
+      - Key generation: Generate a public/private key pair.
+      - Encrypt: Sender encrypts using receiver's public key → only receiver's private key can decrypt.
+      - Sign: Sender signs using their private key → anyone can verify using sender's public key.
+    - OAEP (Optimal Asymmetric Encryption Padding)
+      - Adds fresh random data to the message before RSA encrypts it.
+      - Without it: Same message → same ciphertext. Attacker encrypts guesses ("YES", "NO") with the public key and compares. A match reveals the message.
+      - With it: "YES" → different ciphertext every time, so guesses never match.
+      - Receiver decrypts with the private key → randomness is removed automatically. Tampered ciphertext is rejected.
+    - Pros
+      - Encrypts and signs. Supported almost everywhere (certificates, JWT RS256, bank APIs).
+      - Very fast verify → good when one service signs and many verify.
+    - Cons
+      - ~1000× slower than AES.
+      - Tiny messages only (RSA-2048 + OAEP ≈ 190 bytes).
+      - Slow signing: Ed25519 signs ~20× faster, with 64-byte signatures (RSA-2048 = 256 bytes).
+      - No forward secrecy: leaked private key → old recorded traffic can be decrypted.
+      - Breakable by a large quantum computer (Shor's algorithm).
+
+  - ElGamal — 1985
+    - Diffie-Hellman turned into encryption. Rarely used today (e-voting, old PGP keys).
+    - Ciphertext is 2× the message size → use RSA-OAEP or ECIES (Elliptic Curve Integrated Encryption Scheme) instead.
+- Hybrid Encryption (Asymmetric for Key · Symmetric for Data)
+  - **How it works**
+    1. Receiver generates RSA public/private key pair and shares public key.
+    2. Sender generates a random AES-256 key (32 bytes) and nonce (12 bytes).
+    3. Sender encrypts actual data using AES-256-GCM → ciphertext + authentication tag.
+    4. Sender encrypts AES key using receiver's RSA public key + OAEP.
+    5. Sender sends all four components to receiver.
+       - `encryptedKey` → `a83f91d2...c71e4b90`
+       - `nonce` → `7f3a9c12d8e40561a2b7c930`
+       - `ciphertext` → `9a2f81c4e7b3...d61f09a2`
+       - `tag` → `b72e91c4a83d6f1025c8e7a91b4d3f60`
+    6. Receiver decrypts AES key using RSA private key, then decrypts data using AES-GCM.
+  - **AES-256-GCM produces three outputs**
+    - **Ciphertext** → `8a91f2c4...`
+      - Encrypted data.
+      - Gives confidentiality.
+    - **Nonce** → `7f3a9c12...`
+      - 12 random bytes, not encrypted.
+      - Unique input for encryption.
+    - **Tag** → `b72e91c4...`
+      - 16 bytes, not encrypted. Authentication proof.
+      - Gives integrity + authenticity.
+      - Generated using GHASH + AES and verified during decryption.
+  - **Requires:** Correct receiver public key, typically verified using certificates.
+  - **Limitation:** Static RSA key transport has no forward secrecy.
 - Key Exchange
   - ECDH
     - Elliptic Curve Diffie-Hellman
