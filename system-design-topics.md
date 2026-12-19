@@ -89,7 +89,21 @@ markmap:
     - RC4 — 1987 · keystream patterns · banned from TLS 2015
       - 📜 History: Ron Rivest designed it in 1987 at RSA Security ("Rivest Cipher 4") and kept it a trade secret. In 1994 someone anonymously leaked the code on the Cypherpunks mailing list. Its simplicity made it everywhere — WEP Wi-Fi, SSL/TLS — until WEP was broken in 2001 and RFC 7465 banned it from TLS in 2015.
     - ChaCha20 — 2008 · key + nonce + counter · fast without AES hardware · with Poly1305 in TLS 1.3
-      - 📜 History: Daniel J. Bernstein (University of Illinois at Chicago) built it in 2008 as a tweak of his Salsa20 cipher. Google adopted ChaCha20-Poly1305 in Chrome and Android around 2014 because cheap phones had no AES hardware; it became RFC 7539 (2015) and one of the few ciphers allowed in TLS 1.3.
+      - How it works
+        - Inputs: Key (256-bit secret) + Nonce (96-bit, unique per message) + Counter (32-bit block counter)
+        - 1. Generate keystream
+          - Key + Nonce + Counter → ChaCha20 (20 rounds of add, rotate, XOR) → 64-byte keystream block
+          - Counter increases by 1 for each block → a different keystream block each time.
+        - 2. Encrypt
+          - Plaintext ⊕ Keystream → Ciphertext
+          - No padding, because it is a stream cipher.
+        - 3. Decrypt
+          - Same Key + Nonce + Counter → same keystream
+          - Ciphertext ⊕ Keystream → Plaintext
+      - Important
+        - Never use the same nonce twice with the same key. Same key + nonce → same keystream → `C1 ⊕ C2 = P1 ⊕ P2`, which leaks how the two messages relate.
+        - Nonce changes per message. Counter changes per block inside that message.
+        - 32-bit counter → maximum 256 GiB per message.
   - Block Ciphers (fixed-size blocks)
     - DES — 1977 · 64-bit block · 56-bit key · 16-round Feistel
       - 📜 History: In 1973 the US National Bureau of Standards (now NIST) asked for a public cipher for banks and ATMs. IBM submitted Lucifer, designed by Horst Feistel. The NSA cut the key to 56 bits and secretly changed the S-boxes — people suspected a backdoor, but in 1990 it turned out the change protected against differential cryptanalysis. Approved as FIPS 46 in 1977; killed by the EFF's $250k "Deep Crack" machine in 1998.
