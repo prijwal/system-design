@@ -229,15 +229,6 @@ markmap:
         - P1 + Tweak + AES → C1
         - Identical plaintext in different sectors produces different ciphertext.
 - Asymmetric (public + private key)
-  - Diffie-Hellman 1976 — public-key idea & key exchange
-    - A protocol for generating a shared key. It doesn't encrypt anything itself.
-    - Asymmetric in how it works, and its result is used as a symmetric key.
-    - How it works
-      - Both sides agree on a public starting number.
-      - Each side mixes its own secret number into it → sends the result.
-      - Each side mixes its own secret number into what it received → same shared secret on both sides.
-      - Shared secret → key derivation → AES key → encrypts the data
-
   - RSA — 1977 · factoring is hard
     - 📜 History: Ron Rivest, Adi Shamir and Leonard Adleman at MIT tried for a year to turn Diffie-Hellman's idea into real encryption.
     - One algorithm that can both encrypt and sign. Exists because DH only creates a shared key.
@@ -289,21 +280,41 @@ markmap:
   - **Requires:** Correct receiver public key, typically verified using certificates.
   - **Limitation:** Static RSA key transport has no forward secrecy.
 - Key Exchange
+  - How to read the names
+    - DH (Diffie-Hellman) = agree on a shared key
+    - EC (Elliptic Curve) at the start = uses curves → small keys, fast
+    - E (Ephemeral) at the end = fresh keys each time → forward secrecy
+    - DH + E = DHE
+    - EC + DH = ECDH
+    - EC + DH + E = ECDHE
+  - Diffie-Hellman 1976 — public-key idea & key exchange
+    - A protocol for generating a shared key. It doesn't encrypt anything itself.
+    - Asymmetric in how it works, and its result is used as a symmetric key.
+    - How it works
+      - Both sides agree on a public starting number.
+      - Each side mixes its own secret number into it → sends the result.
+      - Each side mixes its own secret number into what it received → same shared secret on both sides.
+      - Shared secret → key derivation → AES key → encrypts the data
+    - When to use → Never in new systems with reused keys. Only found in legacy setups.
+  - DHE
+    - DH Ephemeral (Ephemeral = temporary, fresh keys each time)
+    - Same steps as DH, but both sides create new secret numbers for every connection and delete them after.
+    - Exists for forward secrecy: a key leaked later can't decrypt old recorded traffic.
+    - Needs large keys (2048-bit or more) → slow, so ECDHE replaced it.
+    - When to use → The other side doesn't support elliptic curves (old partner's TLS 1.2 server or VPN). Use at least 2048-bit keys.
   - ECDH
     - Elliptic Curve Diffie-Hellman
     - Two sides agree on a shared secret over an open network. The secret itself is never sent.
-    - How it works
-      - `G` = public starting point on the curve
-      - Alice: private `a` → sends `A = a·G`
-      - Bob: private `b` → sends `B = b·G`
-      - Alice computes `a·B`, Bob computes `b·A` → same shared secret
+    - DH vs ECDH: same job, same steps. Only the maths underneath differs → DH needs 3072-bit keys, ECDH needs 256-bit for the same security.
+    
     - Important
       - 256-bit curve key ≈ 3072-bit RSA / DH security → smaller and faster.
       - No authentication on its own → needs a signature to stop a man-in-the-middle.
       - ECDH = keys can be long-term. ECDHE = new keys for every connection.
+    - When to use → The receiver is offline, so you use its already published public key (browser push notifications, encrypting a file for someone). Sender still uses a fresh key.
   - ECDHE — ephemeral keys per connection · forward secrecy
-    - 📜 History: Elliptic-curve cryptography was proposed independently by Neal Koblitz and Victor Miller in 1985; Bernstein's Curve25519 (2005) made it fast and safe. After the 2013 Snowden leaks showed recorded traffic could be decrypted later, forward secrecy became a priority, and TLS 1.3 (RFC 8446, 2018) removed RSA key transport entirely.
-  - TLS 1.3: no RSA key transport · RSA / ECDSA only sign
+    - When to use → The default, when both sides are online (HTTPS, SSH, service-to-service TLS).
+  - TLS 
   - HKDF
     - HMAC-based Key Derivation Function (HMAC = Hash-based Message Authentication Code)
     - Turns one shared secret into several strong keys. Exists because a raw ECDH output is not uniformly random.
@@ -316,43 +327,174 @@ markmap:
       - Not for passwords. It is fast, so guessing is fast → use Argon2 / bcrypt.
 - Timeline: 1976 DH · 1977 DES, RSA · 1980 ECB, CBC · 1998 DES cracked · 2001 AES, CTR · 2007 GCM · 2018 TLS 1.3 AEAD-only · 2023 3DES disallowed
 ### Hashing
+- One-way function: any size input → fixed-size output. No key, no decryption.
+- Same input → same output. One small change → completely different output (Avalanche Effect).
+  - `SHA-256("hello") → 2cf24dba...`
+  - `SHA-256("hellp") → fdd7585e...`
+- Which one to use
+  - Only check if data changed → Cryptographic hash
+  - Store passwords → Password hash
+  - Check data changed + who sent it → HMAC
 - Cryptographic Hashing
-- Password Hashing
-- HMAC
-### Digital Signatures
-- Proves who sent the data and that it was not changed. Does not hide the data.
-- 📜 History: Diffie and Hellman described the idea in 1976. RSA made it practical in 1977. NIST published the first US standard, DSA, in 1994.
-- How it works
-  - Sign: `Hash(message) + Private key → Signature`
-  - Verify: `Hash(message) + Signature + Public key → valid / invalid`
-- RSA-PSS
-  - Probabilistic Signature Scheme
-  - RSA signature with a random salt, so signing the same message twice gives different signatures.
-  - How it works
-    - `Hash(message) + salt → PSS padding → encoded block`
-    - `encoded block ^ d mod n → Signature` (`d` = private key)
+  - Checks if data was changed. Fast, no secret.
+  - Algorithms
+    - SHA-256 (Secure Hash Algorithm, 256-bit) → default. TLS certificates, file checksums, digital signatures.
+    - SHA-384 / SHA-512 → same SHA-2 family, longer output. Use when the protocol needs it.
+    - SHA-3 → different design from SHA-2. Backup if SHA-2 is ever broken.
+    - BLAKE3 → fastest in software. Large files, finding duplicates.
+    - MD5 (Message Digest 5), SHA-1 → broken, two inputs with the same hash can be made. Avoid.
   - Important
-    - 256-byte signature with RSA-2048. Fast to verify, slow to sign.
-    - Replaces the older PKCS#1 v1.5 padding in TLS 1.3 handshakes.
-- ECDSA
-  - Elliptic Curve Digital Signature Algorithm
-  - Small signatures using elliptic curves. Used in TLS certificates and Bitcoin.
+    - Does not prove who sent it. Attacker can change the data and recompute the hash.
+    - Not for passwords. It is fast, so guessing is fast.
+- Password Hashing
+  - Stores passwords so a leaked database does not reveal them.
+  - Slow on purpose → every guess costs the attacker time.
   - How it works
-    - Pick a random nonce `k` → `r` = x-coordinate of `k·G`
-    - `s = (hash + r × private key) / k`
-    - Signature = `(r, s)` → 64 bytes on the P-256 curve
-  - Nonce reuse attack
-    - Idea: Two signatures with the same `k` reveal the private key (Sony PS3, 2010).
-    - Fix: derive `k` from the message and private key (RFC 6979), or use Ed25519.
-- Ed25519
-  - Edwards-curve Digital Signature Algorithm on Curve25519
-  - Modern default for signing. Used in SSH keys.
-  - How it works
-    - `Hash(secret prefix + message) → r` → no random number needed
-    - `R = r·G`
-    - `S = r + Hash(R + public key + message) × private key`
-    - Signature = `(R, S)` → 64 bytes, public key = 32 bytes
+    - Signup: `password + random salt → Argon2id → store salt + parameters + hash`
+    - Login: `typed password + stored salt → same algorithm → compare with stored hash`
+  - Salt = random value per password, stored with the hash, not secret.
+    - Same password → different hash for each user.
+    - Defeats rainbow tables (precomputed lists of password hashes).
+  - Pepper = one secret for all users, kept outside the database. Optional.
+  - Algorithms
+    - Argon2id → slow + needs a lot of memory, so GPUs help less. Default for new systems. 19 MiB memory, 2 iterations, parallelism 1.
+    - scrypt → also needs a lot of memory. Use if Argon2id is not available.
+    - bcrypt → cost +1 = twice as slow. Reads only the first 72 bytes. Common in existing systems.
+    - PBKDF2 (Password-Based Key Derivation Function 2) → repeats HMAC 600,000 times (with SHA-256). Weaker against GPUs. Use when FIPS (US government standard) is required.
+  - Important
+    - Tune the cost on your own servers. Too high → many logins can use up CPU and memory.
+    - Upgrade old hashes at the next login, when you have the real password.
+- HMAC
+  - Hash-based Message Authentication Code
+  - Proves data was not changed and came from someone who has the shared key.
+  - Exists because a plain hash has no secret, so anyone can recompute it.
+  - How it works (payment webhook, shared secret `whsec_9f3k`)
+    - Message = `1766102400.{"order":"A101","amount":500}` (timestamp + body)
+    - Provider: `HMAC(secret, message) → baafed7e...` → sends it in a header
+    - Server: computes it again with the same secret → `baafed7e...` → match → accept
+    - Attacker changes 500 to 5000 → server computes `09a986fb...` → no match → reject
+  - Inside: `Hash(key ⊕ opad + Hash(key ⊕ ipad + message))` (ipad / opad = fixed constants)
+    - Hashes twice so an attacker cannot add data at the end and still get a valid hash.
+  - Algorithms
+    - HMAC-SHA256 → default. Webhooks, AWS request signing, JWT HS256 (JWT = JSON Web Token).
+    - HMAC-SHA384 / SHA512 → only when the protocol needs it.
+    - HMAC-MD5, HMAC-SHA1 → avoid in new systems.
+  - Important
+    - Does not hide the data.
+    - Compute it over the raw body. Parsing and rewriting JSON changes the bytes.
+    - Compare in constant time, so response time does not leak the correct value.
+  - HMAC vs Digital Signature
+    - HMAC → one shared key, so either side could have created it.
+    - Digital signature → only the private key holder can sign, anyone can verify with the public key.
+### Digital Signatures
+- Proves who signed the data and that it was not changed. Does not hide the data.
+- How it works
+  - Sign: `Hash(message) + Private key → Signature` (conceptual representation)
+  - Verify: `Message + Signature + Public key → valid / invalid`
+  - Verification checks whether the signature matches the message and public key.
+
+- Algorithms
+
+  - **RSA-PSS**
+    - Probabilistic Signature Scheme.
+    - RSA signature with a random salt, so signing the same message twice produces different signatures.
+    - How it works
+      - `Hash(message) + Random salt → PSS encoding (MGF1) → Encoded block`
+      - `Encoded block ^ d mod n → Signature` (`d` = private exponent)
+      - Verification uses the public exponent `e`.
+    - Important
+      - RSA-2048 → 256-byte signature.
+      - Signing is generally slower than verification.
+      - Supported in TLS 1.3; RSA PKCS#1 v1.5 signatures are not supported in TLS 1.3.
+
+  - **ECDSA**
+    - Elliptic Curve Digital Signature Algorithm.
+    - Produces small signatures using elliptic curves. Used in TLS certificates and Bitcoin.
+    - How it works
+      - Pick a unique secret nonce `k`.
+      - `r = x(k × G) mod n`
+      - `s = k⁻¹ × (Hash(message) + r × private_key) mod n`
+      - Signature = `(r, s)` → 64 bytes for P-256 (fixed-width encoding).
+    - Nonce reuse attack
+      - Idea: Reusing the same `k` across signatures can reveal the private key.
+      - Example: Sony PS3 (2010).
+      - Fix: Generate `k` deterministically using RFC 6979, or use a correctly implemented secure nonce-generation method.
+
+  - **Ed25519**
+    - Edwards-curve Digital Signature Algorithm using the Edwards form of Curve25519.
+    - Modern, fast signature algorithm. Commonly used in SSH keys.
+    - How it works
+      - Deterministically derive nonce `r` from `Hash(secret prefix + message)`.
+      - `R = r × G`
+      - `S = r + Hash(R + public key + message) × private key_scalar mod L`
+      - Signature = `(R, S)` → 64 bytes.
+      - Public key → 32 bytes.
+    - Important
+      - No external random nonce required.
+      - Deterministic signing avoids accidental nonce reuse from weak randomness.
+      - Uses SHA-512 internally.
+
+- Important distinction
+  - HMAC → Shared secret key → Integrity + Authentication.
+  - Digital Signature → Private/Public key → Integrity + Authentication + Non-repudiation potential.
+  - Neither provides encryption; the original data remains readable.
 ### TLS & mTLS
+- TLS
+  - Transport Layer Security
+  - A network protocol that secures data sent over TCP. HTTPS = HTTP + TLS.
+  - Exists because TCP sends plain data → anyone on the path can read or change it.
+  - How it works (TLS 1.3, example: opening `https://bank.com`)
+    - **1. Client Hello** (Client → Server, plain)
+      - TLS versions → `1.3, 1.2`
+      - Cipher suites → `TLS_AES_256_GCM_SHA384`, `TLS_CHACHA20_POLY1305_SHA256`
+      - Client random → `5f2a91c8...` (32 bytes, not secret, new every time)
+        - Why: the server signs all messages so far, including this value → an old recorded handshake can't be replayed.
+      - ECDHE public key → `X25519: 9c41e7b2...` (32 bytes, temporary)
+      - SNI (Server Name Indication) → `bank.com` (one IP can host many sites, so the server knows which certificate to send)
+    - **2. Server Hello** (Server → Client, plain)
+      - Chosen version → `1.3`
+      - Chosen cipher suite → `TLS_AES_256_GCM_SHA384`
+      - Server random → `b81d03fe...` (32 bytes, same reason: old client messages can't be replayed)
+      - ECDHE public key → `X25519: 47d0a6f3...` (32 bytes, temporary)
+    - **3. Both create the keys** (nothing is sent)
+      - Own private key + other's public key → shared secret `e3b7490c...` (32 bytes, same on both sides)
+      - Shared secret + hash of the messages so far → HKDF (turns one shared secret into several keys) → separate keys per direction
+        - Client → Server: key `71fa2c...` (32 bytes) + IV `a09b4e...` (12 bytes)
+        - Server → Client: key `c85e10...` (32 bytes) + IV `3d72f1...` (12 bytes)
+      - IV (Initialization Vector) + message counter → a different nonce for every message
+      - Everything after this is encrypted.
+    - **4. Server proves who it is** (Server → Client, encrypted)
+      - Certificate → `CN=bank.com` (CN = Common Name), public key, issuer `DigiCert`, expiry `2027-03-01`
+      - Certificate Verify → signature `30450221...` over all messages so far, made with the certificate's private key
+      - Finished → `8e14bd...` (HMAC over all messages so far, proves nothing was changed)
+    - **5. Client verifies**
+      - Is it signed by a CA (Certificate Authority) I trust?
+      - Does the name match `bank.com`?
+      - Is it still within its valid dates?
+      - Is the signature correct? → the server really holds the private key
+      - Any check fails → connection stops.
+      - All pass → client sends its own Finished.
+    - **6. Data flows** (both ways, encrypted)
+      - `GET /balance` → AES-256-GCM → ciphertext `9a2f81c4...` + tag `b72e91c4...` (16 bytes)
+      - Server checks the tag → decrypts → app gets plain HTTP.
+  - Where TLS ends (TLS termination)
+    - At the load balancer → simple, certificates in one place. Traffic behind it is plain.
+    - At each service → encrypted all the way, but more certificates to manage. Use for sensitive data (fintech).
+  - When to use → All network traffic: browser, service-to-service, app → MySQL / Redis / Kafka.
+  - Common problems
+    - Everything suddenly fails → certificate expired. Fix: automate renewal, alert 30 days before.
+    - Java `PKIX path building failed` → server's certificate issuer not trusted, or chain incomplete. Fix: correct the chain or add the issuer to the truststore.
+    - `handshake_failure` → no common TLS version / cipher, or client certificate missing.
+    - High latency or CPU → new connection per request. Fix: connection pooling, keep-alive.
+    - Debug: `openssl s_client -connect host:443 -servername host`
+  - Important
+    - Use TLS 1.3 (1 round trip, weak options removed), with 1.2 as the minimum.
+    - Protects one hop only. If a middle party must not read the data, encrypt the payload too.
+    - Never disable the certificate check → data is still encrypted, but maybe to an attacker.
+- mTLS
+  - Mutual TLS
+  - Both sides show a certificate. Normal TLS proves only the server.
+  - When to use → service-to-service (often through a service mesh like Istio), bank / partner APIs.
 ### PKI & Certificates
 - PKI = Public Key Infrastructure. The system that proves a public key really belongs to its owner.
 - Exists because an attacker can send you their own public key and pretend to be the server.
